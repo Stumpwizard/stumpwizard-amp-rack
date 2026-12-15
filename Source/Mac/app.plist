@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+ <key>CFBundleName</key><string>Stumpwizard Amp Rack</string>
+ <key>CFBundleDisplayName</key><string>Stumpwizard Amp Rack</string>
+ <key>CFBundleExecutable</key><string>Stumpwizard Amp Rack</string>
+ <key>CFBundleIdentifier</key><string>com.stumpwizardstudios.amprack.app</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+ <key>CFBundleShortVersionString</key><string>1.4.0</string>
+ <key>CFBundleVersion</key><string>140</string>
+ <key>CFBundleIconFile</key><string>Stumpwizard.icns</string>
+ <key>LSMinimumSystemVersion</key><string>12.0</string>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSPrincipalClass</key><string>NSApplication</string>
+ <key>NSMicrophoneUsageDescription</key><string>Monitor your guitar through the amp and effects using the selected Mac audio input.</string>
+</dict>
+</plist>
