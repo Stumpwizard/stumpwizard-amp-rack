@@ -1,6 +1,7 @@
 #pragma once
 #include "LiveAudioCore.h"
 #include <atomic>
+#include "Tuner.h"
 
 // AudioQueue converts the default devices to 48 kHz Float32. Separate
 // callbacks exchange samples through a single-producer/single-consumer FIFO.
@@ -13,14 +14,31 @@ struct MacAudio {
     std::atomic<double> params[rack::Count]{};
     float fifo[mask+1]{};
     live::InputQueue queue;
+    tuner::Feed tuningInput;
     rack::Engine engine;
+    std::atomic<unsigned> patchSequence{0};
+    std::atomic<int> patchSlots[20]{};
+    MacAudio(){ publishPatch(rack::defaultPatch); }
+    void publishPatch(const rack::PatchOrder& order) {
+        if(!rack::validPatch(order)) return;
+        ++patchSequence;
+        for(unsigned i=0;i<order.size();++i) patchSlots[i]=order[i];
+        ++patchSequence;
+    }
+    void readPatch() {
+        const unsigned before=patchSequence.load();
+        if(before&1u) return;
+        rack::PatchOrder snapshot{};
+        for(unsigned i=0;i<snapshot.size();++i) snapshot[i]=patchSlots[i].load();
+        if(before==patchSequence.load()) engine.setPatch(snapshot);
+    }
     ~MacAudio(){ stop(); }
     void stop(){
         running=false;
         if(input) AudioQueueDispose(input,true);
         if(output) AudioQueueDispose(output,true);
         input=output=nullptr;
-        head=tail=0;
+        head=tail=0; tuningInput.clear();
         peak=0;
     }
     static void capture(void* ctx,AudioQueueRef q,AudioQueueBufferRef buf,
@@ -30,9 +48,10 @@ struct MacAudio {
         unsigned w=self.head.load(),r=self.tail.load();
         auto data=static_cast<float*>(buf->mAudioData);
         float level=0;
-        for(unsigned i=0;i<buf->mAudioDataByteSize/sizeof(float) && w-r<=mask;++i){
+        for(unsigned i=0;i<buf->mAudioDataByteSize/sizeof(float);++i){
             float x=std::isfinite(data[i]) ? data[i] : 0;
-            self.fifo[w++ & mask]=x;
+            self.tuningInput.push48k(x);
+            if(w-r<=mask) self.fifo[w++ & mask]=x;
             level=std::max(level,std::abs(x));
         }
         self.head=w;
@@ -47,6 +66,7 @@ struct MacAudio {
         self.tail=r;
         rack::Values values;
         for(int i=0;i<rack::Count;++i) values[i]=self.params[i].load(std::memory_order_relaxed);
+        self.readPatch();
         self.engine.controls(values);
         self.queue.begin(frames);
         auto data=static_cast<uint8_t*>(buf->mAudioData);
