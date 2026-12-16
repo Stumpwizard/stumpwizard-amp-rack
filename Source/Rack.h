@@ -208,6 +208,19 @@ inline constexpr CabModel cabModels[] = {
 };
 
 #include "Effects.inc"
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+inline constexpr int PatchAmp=18, PatchOutput=19;
+using PatchOrder=std::array<int,20>;
+inline constexpr PatchOrder defaultPatch={0,1,2,3,PatchAmp,4,5,6,7,8,9,10,11,12,13,14,15,PatchOutput,16,17};
+inline bool validPatch(const PatchOrder& order) {
+    unsigned seen=0;
+    for(int node:order) {
+        if(node<0 || node>=20 || (seen&(1u<<node))) return false;
+        seen|=1u<<node;
+    }
+    return true;
+}
+#endif
 // Two dispersive loops emulate a spring return. Only prepare allocates.
 struct SpringTank {
     struct Coil {
@@ -304,6 +317,14 @@ public:
         first = true;
     }
 
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+    bool setPatch(const PatchOrder& order) {
+        if(!validPatch(order)) return false;
+        desiredPatch=order;
+        if(first) { livePatch=order; patchGain=1.f; }
+        return true;
+    }
+#endif
     void controls(const Values& values) {
         target = values;
         if (first) {
@@ -351,12 +372,35 @@ public:
         float processed[2]{};
         double original[2]{};
         const bool changed = ampIndex != previousAmp || cabIndex != previousCab;
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+        const float step=1.f/std::max(1.f,.006f*rate);
+        if(livePatch!=desiredPatch) {
+            patchGain=std::max(0.f,patchGain-step);
+            if(patchGain==0.f){ livePatch=desiredPatch; fx.reset(); }
+        } else patchGain=std::min(1.f,patchGain+step);
+        float before[2]{};
+        for(int c=0;c<channels;++c) {
+            const double sample=inputs[c][index];
+            before[c]=std::isfinite(sample) ? static_cast<float>(std::clamp(sample,-16.,16.)) : 0.f;
+        }
+        auto node=[&](int id,float* signal) {
+            if(id==PatchOutput) { for(int c=0;c<channels;++c) signal[c]*=out; }
+            else if(id>=16) fx.finishOne(id,signal,channels,current);
+            else for(int c=0;c<channels;++c) signal[c]=fx.run(c,id,signal[c],current);
+        };
+        unsigned split=0;
+        for(;livePatch[split]!=PatchAmp;++split) node(livePatch[split],before);
+#endif
         for (int c = 0; c < channels; ++c) {
             auto& s = channel[c];
             const double input = inputs[c][index];
             s.dryInput[s.inputPos] = std::isfinite(input) ? input : 0.;
             s.input[s.inputPos] = static_cast<float>(std::clamp(s.dryInput[s.inputPos], -16., 16.));
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+            s.input[s.inputPos]=before[c];
+#else
             s.input[s.inputPos] = fx.pre(c, s.input[s.inputPos], current);
+#endif
             const double dry = s.dryInput[(s.inputPos + history - delay) % history];
             // Zero-stuffing FIR interpolation, evaluated one polyphase branch at a time.
             for (int phase = 0; phase < oversampling; ++phase) {
@@ -379,15 +423,25 @@ public:
                     wet += s.correction;
                     s.correction *= transition;
                     s.last = wet;
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+                    processed[c]=wet;
+#else
                     processed[c] = fx.post(c, wet, current) * out;
+#endif
                     original[c] = dry;
                 }
             }
             s.inputPos = (s.inputPos + 1) % history;
         }
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+        for(unsigned j=split+1;j<livePatch.size();++j) node(livePatch[j],processed);
+        const float wetGain=(1.f-mix)*patchGain;
+#else
         fx.finish(processed, channels, current);
+        const float wetGain=1.f-mix;
+#endif
         for (int c=0; c<channels; ++c)
-            outputs[c][index] = static_cast<Sample>(processed[c]*(1.f-mix) + original[c]*mix);
+            outputs[c][index] = static_cast<Sample>(processed[c]*wetGain + original[c]*mix);
         previousAmp = ampIndex;
         previousCab = cabIndex;
     }
@@ -456,6 +510,10 @@ private:
     int reflectionDelay{}, ampIndex{}, cabIndex{}, previousAmp{}, previousCab{};
     bool first{true};
     Values current{}, target{};
+#ifdef STUMPWIZARD_MAC_PATCH_BAY
+    PatchOrder livePatch=defaultPatch, desiredPatch=defaultPatch;
+    float patchGain=1.f;
+#endif
     std::array<float, taps> fir{};
     std::array<Channel, 2> channel{};
     Speaker speaker{};
