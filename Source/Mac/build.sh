@@ -9,7 +9,7 @@ for ext in app vst3; do
   cp Mac/Stumpwizard.icns "$dest/Contents/Resources/"
   flags=(-bundle)
   if [[ $ext == app ]]; then
-    flags=(-DSTUMPWIZARD_STANDALONE -framework AVFoundation -framework AudioToolbox)
+    flags=(-DSTUMPWIZARD_STANDALONE -DSTUMPWIZARD_MAC_PATCH_BAY -framework AVFoundation -framework AudioToolbox)
   fi
   xcrun clang++ -std=c++17 -O2 -fvisibility=hidden -fno-objc-arc -fblocks \
     -arch x86_64 -arch arm64 -mmacosx-version-min=12.0 -I. -Ithird_party \
