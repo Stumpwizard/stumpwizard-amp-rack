@@ -1,0 +1,78 @@
+#pragma once
+#include <array>
+#include <atomic>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace tuner {
+constexpr unsigned sampleRate=12000, sampleCount=1320, capacity=4096;
+using Samples=std::array<float,sampleCount>;
+struct Pitch { double hz=0., cents=0.; int midi=-1; };
+
+class Feed {
+    std::array<std::atomic<float>,capacity> ring{};
+    std::atomic<unsigned> written{0};
+    unsigned phase=0;
+    float sum=0.f;
+public:
+    void clear(){ written.store(0); phase=0; sum=0.f; }
+    // Single producer: the 48 kHz input callback. No allocations or pitch work here.
+    void push48k(float x){
+        sum+=x;
+        if(++phase==4) {
+            const unsigned i=written.load(std::memory_order_relaxed);
+            ring[i&(capacity-1)].store(sum*.25f,std::memory_order_relaxed);
+            written.store(i+1,std::memory_order_release);
+            phase=0; sum=0.f;
+        }
+    }
+    bool read(Samples& result) const {
+        const unsigned end=written.load(std::memory_order_acquire);
+        if(end<sampleCount) return false;
+        const unsigned start=end-sampleCount;
+        for(unsigned i=0;i<sampleCount;++i)
+            result[i]=ring[(start+i)&(capacity-1)].load(std::memory_order_relaxed);
+        return written.load(std::memory_order_acquire)-start<=capacity;
+    }
+};
+
+inline Pitch estimate(const Samples& x) {
+    constexpr int maxLag=240,minLag=11,span=sampleCount-maxLag-1;
+    double sum=0, square=0;
+    for(float v:x){sum+=v;square+=v*v;}
+    if(square/sampleCount-std::pow(sum/sampleCount,2)<.000016) return {};
+    std::array<double,maxLag+1> normalized{}, differences{};
+    normalized[0]=1.;
+    double running=0;
+    for(int lag=1;lag<=maxLag;++lag){
+        double mse=0.;
+        for(int i=0;i<span;++i){
+            const double d=x[i]-x[i+lag]; mse+=d*d;
+        }
+        differences[lag]=mse;
+        running+=mse;
+        normalized[lag]=running>1e-15?mse*lag/running:1.;
+    }
+    int lag=minLag;
+    for(;lag<maxLag-1;++lag){
+        if(normalized[lag]<.19){
+            while(lag<maxLag-1 && normalized[lag+1]<normalized[lag]) ++lag;
+            break;
+        }
+    }
+    if(lag>=maxLag-1 || normalized[lag]>.19) return {};
+    if(differences[lag-1]<differences[lag]) --lag;
+    else if(differences[lag+1]<differences[lag]) ++lag;
+    const double a=differences[lag-1], b=differences[lag], c=differences[lag+1], curvature=a-2*b+c;
+    const double exact=lag+(std::abs(curvature)>1e-12?std::clamp(.5*(a-c)/curvature,-.5,.5):0);
+    const double hz=sampleRate/exact, midi=69+12*std::log2(hz/440.);
+    const int note=int(std::lround(midi));
+    return {hz,100*(midi-note),note};
+}
+inline const char* noteName(int midi){
+    static constexpr const char* notes[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+    return notes[(midi%12+12)%12];
+}
+} // namespace tuner
+
