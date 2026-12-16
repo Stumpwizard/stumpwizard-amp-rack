@@ -2,9 +2,17 @@
 
 Stumpwizard Studios guitar amp and cabinet simulator for Windows x64.
 
-## macOS 1.4 test build
+## macOS Apple silicon standalone local preview
 
-[Download the universal Mac app and VST3](./downloads/Stumpwizard_Amp_Rack_v1.4_macOS_Universal.zip) for Intel and Apple silicon. Targets macOS 12 or later. This cross-build is ad-hoc signed and has not been notarized or run on macOS. The Mac app uses the default system input and output. Its two-panel editor has sliders for amp and effect settings. Select an effect and check **Effect on** to hear it. For a native build, run `bash Mac/build.sh` from Source on a Mac with Xcode Command Line Tools.
+[Download the Mac local preview ZIP](./downloads/Stumpwizard_Amp_Rack_macOS_arm64_Local_Preview.zip) · [Installation and build instructions](./Source/Mac/README-Local-Preview.md) · [Verification report](./Source/Mac/Preview-Verification.md)
+
+Apple silicon and macOS 14.0 or later. This standalone includes the separate tuner, visual Patch Bay, drag-to-reorder effects, and compact synchronized pedal switches. It needs no Homebrew, MacPorts, or developer tools to install or play. The preview is ad-hoc signed, not notarized; a download may require Apple's per-app trust decision. The installer does not change Gatekeeper or remove quarantine.
+
+SHA-256: `149e080a28498605a2dc36d8e57b26239b4867366bf483e312ab10725b47c198`
+
+## Previous macOS 1.4 Universal test build
+
+[Download the universal Mac app and VST3](./downloads/Stumpwizard_Amp_Rack_v1.4_macOS_Universal.zip) for Intel and Apple silicon. Targets macOS 12 or later. This cross-build is ad-hoc signed and has not been notarized or run on macOS. The Mac app uses the default system input and output. Its two-panel editor has sliders for amp and effect settings. Select an effect and check **Effect on** to hear it. To reproduce the earlier universal build, use its original source revision, `492410c75b36901db676aa25f1fd6481065db9e8`.
 
 ## Windows 1.4
 
