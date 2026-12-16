@@ -205,15 +205,17 @@ struct Effects {
         for (int n=4;n<16;++n) x=run(c,n,x,p);
         return x;
     }
-    void finish(float* x,int channels,const Values& p) {
-        int k=slot(16);
+    void finishOne(int id,float* x,int channels,const Values& p) {
+        int k=slot(id);
+        if(id==16) {
         if (channels==2 && enabled(p,16)) {
             float side=.5f*(x[0]-x[1]);
             float low=lp(side,lowSide,pole(20+380*p[k+2],rate));
             float diff=enabled(p,16)*p[k+3]*(2*p[k+1]*(side-low)-side);
             x[0]+=diff; x[1]-=diff;
         } else lowSide=0;
-        k=slot(17);
+            return;
+        }
         if (float on=enabled(p,17)) {
             float gain=db(18*p[k+3]), ceiling=db(-18+18*p[k+1]);
             peak=std::max(gain*std::max(std::abs(x[0]),std::abs(x[channels-1])),
@@ -221,6 +223,10 @@ struct Effects {
             gain*=ceiling/std::max(ceiling,peak);
             for(int c=0;c<channels;++c) x[c]*=mix(1,gain,on);
         } else peak=0;
+    }
+    void finish(float* x,int channels,const Values& p) {
+        finishOne(16,x,channels,p);
+        finishOne(17,x,channels,p);
     }
 };
 
