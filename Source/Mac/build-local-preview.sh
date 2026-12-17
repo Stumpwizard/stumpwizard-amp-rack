@@ -1,18 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
-die(){ printf 'Amp Rack build: %s\n' "$*" >&2; exit 1; }
+die(){ printf 'Guitar Toy Box build: %s\n' "$*" >&2; exit 1; }
 [[ "$(/usr/bin/uname -s)" == Darwin ]] || die 'Run with Xcode Command Line Tools on a Mac.'
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source_root="$(cd -- "${1:-$here/..}" && pwd -P)"
-name='Stumpwizard Amp Rack'
+name='Stumpwizards Guitar Toy Box'
 app="$name.app"
 bundleID='com.stumpwizardstudios.amprack.app'
 [[ -f "$source_root/Mac/Tuner.h" && -f "$source_root/TestTuner.cpp" ]] ||
   die 'Use the latest Mac Tuner checkout. Refusing to package the older 1.4 checkout.'
 plist="$source_root/Mac/app.plist"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == "$bundleID" ]] ||
-  die 'The source is not the Mac guitar Amp Rack.'
+  die 'Unexpected Mac bundle identifier.'
 work="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/amp-rack-package.XXXXXXXX")"
 trap '/bin/rm -rf -- "$work"' EXIT
 bundle="$work/$app"
@@ -65,7 +65,7 @@ printf '%s\n' architecture=arm64 minimum_macos=14.0 non_system_dependencies=none
 /bin/chmod 755 "$release/Install-Preview.command"
 (cd "$release" && /usr/bin/shasum -a 256 Payload.zip > Payload.sha256 && /bin/bash ./Install-Preview.command --verify-only)
 output_dir="$(/usr/bin/mktemp -d "$PWD/amp-rack-preview-output.XXXXXXXX")"
-output="$output_dir/Stumpwizard_Amp_Rack_macOS_arm64_Local_Preview.zip"
+output="$output_dir/Stumpwizards_Guitar_Toy_Box_macOS_arm64_Local_Preview.zip"
 /usr/bin/ditto -c -k "$release" "$output"
 /usr/bin/unzip -tq "$output"
 printf 'Preview archive: %s\n' "$output"

@@ -8,8 +8,7 @@ int main() {
     for (int sr : {44100,48000,96000}) {
         engine.prepare(sr);
         for (int n=0;n<rack::ampCount;++n) {
-            auto p=rack::defaults;
-            std::copy_n(rack::factory[n].begin(),rack::Bypass,p.begin());
+            auto p=rack::factory[n];
             CHECK(rack::choice(p[rack::Amp],rack::ampCount-1)==n);
             for (int mode=0;mode<4;++mode) {
                 const int channels=mode==0 ? 1 : mode==3 ? 6 : 2;
@@ -34,6 +33,6 @@ int main() {
                 if (mode==1 || mode==3) CHECK(spread<.00001);
             }
         }
-        std::printf("%d Hz passed all eight presets, mono, stereo, width and extra channel silence\n",sr);
+        std::printf("%d Hz passed all amp presets, mono, stereo, width and extra channel silence\n",sr);
     }
 }

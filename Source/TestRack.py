@@ -121,7 +121,7 @@ for sr in (44100,48000,96000):
     fx.raw_state=base
     set_param(1,1)
     models=[]
-    for n,name in enumerate(['Acoustic Clean','Deluxe Reverb','Soldano Style'],5):
+    for n,name in enumerate(['Acoustic Clean','Surf Combo','Silk Lead'],5):
         set_param(0,n/7)
         settle(sr)
         assert str(fx.amp)==name,(n,fx.amp)
@@ -143,6 +143,7 @@ for sr in (44100,48000,96000):
         fx.raw_state=saved
         np.testing.assert_allclose(fx(x,sr),y,atol=.00001)
         print(name,'peak',np.max(abs(y)),flush=True)
+
 
 
 

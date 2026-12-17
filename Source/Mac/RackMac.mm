@@ -1,5 +1,6 @@
 #include "Frameworks.h"
 #include <cstring>
+#include <cstdio>
 #include "Rack.h"
 #include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -7,7 +8,22 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 #ifdef STUMPWIZARD_STANDALONE
 #include "MacAudio.h"
+#include "CustomPresets.h"
+unsigned macSavedMask(IEditController*);
+int macPresetSelection(IEditController*);
+bool macChoosePreset(IEditController*,int,rack::CustomBank::Confirm);
+static bool confirmAmpOverwrite(int n,void*){
+    NSAlert* alert=[[NSAlert alloc] init];
+    [alert setMessageText:[NSString stringWithFormat:@"Overwrite Custom - %s?",rack::amps[n]]];
+    [alert setInformativeText:@"This replaces the saved settings for this amp. Cancel keeps your current edits without saving."];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Overwrite"];
+    const bool agreed=[alert runModal]==NSAlertSecondButtonReturn;
+    [alert release];
+    return agreed;
+}
 IEditController* createStandaloneRackController();
+void macRackModel(IEditController*,int,bool);
 #endif
 void macRackEdit(IEditController*,int,double);
 void macRackPreset(IEditController*,int);
@@ -16,6 +32,7 @@ static constexpr int W=850,H=488;
 
 #ifdef STUMPWIZARD_STANDALONE
 @interface SWLargeKnob : NSSlider
+@property(nonatomic) BOOL lightPanel;
 @end
 @implementation SWLargeKnob
 -(BOOL)isFlipped { return YES; }
@@ -35,8 +52,8 @@ static constexpr int W=850,H=488;
         [path setLineWidth:5.]; [path setLineCapStyle:NSLineCapStyleRound];
         [color setStroke]; [path stroke];
     };
-    ring(1.,[NSColor colorWithCalibratedWhite:.39 alpha:1.]);
-    ring(v,[NSColor systemOrangeColor]);
+    ring(1.,[NSColor colorWithCalibratedWhite:self.lightPanel?.05:.95 alpha:.32]);
+    ring(v,self.lightPanel?[NSColor colorWithCalibratedWhite:.08 alpha:1.]:[NSColor systemOrangeColor]);
     const double cap=r-10.;
     NSBezierPath* face=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-cap,y-cap,2.*cap,2.*cap)];
     [[NSColor colorWithCalibratedWhite:.24 alpha:1.] setFill]; [face fill];
@@ -87,7 +104,8 @@ static constexpr SWIdentity swPedals[]={
 };
 static constexpr SWIdentity swAmps[]={
     {"GL",0xb9d9fb},{"TW",0xf3c66e},{"BR",0xf17c56},{"HR",0xff617c},
-    {"HG",0xcfa0ff},{"AC",0x75debb},{"DR",0x84a6ff},{"SO",0xf197a4}
+    {"HG",0xcfa0ff},{"AC",0x75debb},{"SC",0x84a6ff},{"SL",0xf197a4},{"TF",0xf1c46b},
+        {"CH",0x65ddcb},{"BL",0xf1c478},{"CO",0xff873b},{"VD",0xb6cdf8},{"CL",0x90dcff},{"AL",0xefbe60},{"ST",0xedaf57},{"RG",0xff6567}
 };
 static_assert(sizeof(swPedals)/sizeof(swPedals[0])==18);
 static_assert(sizeof(swAmps)/sizeof(swAmps[0])==rack::ampCount);
@@ -130,20 +148,20 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(8,7,48,33) xRadius:5 yRadius:5] fill];
     swFit(str(item.mark),NSMakePoint(17,14),33,16,swColor(0x13202a));
     swFit(str(effect?rack::modules[identity]:rack::amps[identity]),NSMakePoint(68,6),NSWidth(b)-80,17,swColor(0xf3f6fa));
-    swFit(effect?@"STUMPWIZARD  /  EFFECT":@"STUMPWIZARD  /  AMP MODEL",NSMakePoint(69,27),NSWidth(b)-82,10,swColor(item.color));
+    swFit(effect?@"GUITAR TOY BOX  /  EFFECT":@"GUITAR TOY BOX  /  AMP MODEL",NSMakePoint(69,27),NSWidth(b)-82,10,swColor(item.color));
 }
 @end
 
 @interface SWTunerView : NSView {
-    tuner::Pitch pitch;
+    tuner::Reading pitch;
     BOOL listening;
 }
--(void)showPitch:(tuner::Pitch)value listening:(BOOL)active;
+-(void)showPitch:(tuner::Reading)value listening:(BOOL)active;
 @end
 @implementation SWTunerView
 -(BOOL)isFlipped { return YES; }
--(void)showPitch:(tuner::Pitch)value listening:(BOOL)active {
-    if(listening==active && pitch.midi==value.midi && pitch.cents==value.cents) return;
+-(void)showPitch:(tuner::Reading)value listening:(BOOL)active {
+    if(listening==active && pitch.midi==value.midi && pitch.step==value.step && pitch.tuned==value.tuned) return;
     pitch=value; listening=active; [self setNeedsDisplay:YES];
 }
 -(void)drawRect:(NSRect)dirty {
@@ -151,34 +169,18 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     NSBezierPath* frame=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b,1,1) xRadius:9 yRadius:9];
     [swColor(0x111b23) setFill]; [frame fill];
     [swColor(0x3f6972) setStroke]; [frame stroke];
-    [@"CHROMATIC TUNER" drawAtPoint:NSMakePoint(14,9) withAttributes:@{
-        NSFontAttributeName:[NSFont boldSystemFontOfSize:12],NSForegroundColorAttributeName:swColor(0x8ee0d0)}];
-    [@"A4 = 440 Hz  ·  Dry input" drawAtPoint:NSMakePoint(14,31) withAttributes:@{
-        NSFontAttributeName:[NSFont systemFontOfSize:10],NSForegroundColorAttributeName:swColor(0xb1c4cd)}];
-    NSString* note=pitch.midi>=0?[NSString stringWithFormat:@"%s%d",tuner::noteName(pitch.midi),pitch.midi/12-1]:@"—";
-    [note drawAtPoint:NSMakePoint(208,9) withAttributes:@{
-        NSFontAttributeName:[NSFont monospacedSystemFontOfSize:31 weight:NSFontWeightBold],
-        NSForegroundColorAttributeName:swColor(pitch.midi<0?0x9aabb7:std::abs(pitch.cents)<=3?0x6ce6b0:0xf5bd69)}];
-    const CGFloat left=329,right=630,mid=(left+right)/2.;
-    [swColor(0x53646e) setStroke]; [NSBezierPath strokeLineFromPoint:NSMakePoint(left,26) toPoint:NSMakePoint(right,26)];
-    for(int i=0;i<=10;++i){
-        CGFloat x=left+(right-left)*i/10.;
-        [swColor(i==5?0x6ce6b0:0x6e8792) setStroke];
-        [NSBezierPath strokeLineFromPoint:NSMakePoint(x,22) toPoint:NSMakePoint(x,i==5?34:31)];
+    const bool valid=pitch.midi>=0;
+    NSColor* color=swColor(!valid?0xa1b5c2:pitch.tuned?0x6ce6b0:0xf5bd69);
+    swFit(@"TUNER",NSMakePoint(24,20),90,13,swColor(0xa1b5c2));
+    swFit(valid?str(tuner::noteName(pitch.midi)):@"--",NSMakePoint(166,7),100,34,color);
+    for(int i=-3;i<=3;++i){
+        bool lit=valid && i==pitch.step;
+        double r=lit?9:i==0?6:4;
+        NSColor* dot=lit?color:swColor(i==0?0x446d5b:0x43535e);
+        [dot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(401+i*34-r,28-r,2*r,2*r)] fill];
     }
-    if(pitch.midi>=0) {
-        const CGFloat x=mid+std::clamp(pitch.cents,-50.,50.)*(right-left)/100.;
-        [swColor(std::abs(pitch.cents)<=3?0x6ce6b0:0xf5bd69) setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-5,21,10,10)] fill];
-    }
-    [@"FLAT" drawAtPoint:NSMakePoint(left,37) withAttributes:@{
-        NSFontAttributeName:[NSFont systemFontOfSize:9],NSForegroundColorAttributeName:swColor(0xa1b5c2)}];
-    [@"SHARP" drawAtPoint:NSMakePoint(right-30,37) withAttributes:@{
-        NSFontAttributeName:[NSFont systemFontOfSize:9],NSForegroundColorAttributeName:swColor(0xa1b5c2)}];
-    NSString* status=pitch.midi>=0?[NSString stringWithFormat:@"%+.0f cents",pitch.cents]:
-        listening?@"Play one note":@"Start audio to tune";
-    [status drawAtPoint:NSMakePoint(650,20) withAttributes:@{
-        NSFontAttributeName:[NSFont boldSystemFontOfSize:13],NSForegroundColorAttributeName:swColor(0xe4edf2)}];
+    swFit(str(pitch.guidance(listening)),NSMakePoint(568,16),228,20,color);
 }
 @end
 
@@ -341,14 +343,18 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     NSSwitch* enabled;
     NSTextField* effectSwitchLabel;
     SWTunerView* tunerView;
+    tuner::Tracker tunerTracker;
 #else
     NSButton* enabled;
 #endif
-    NSSlider* sliders[15];
-    NSTextField *labels[15],*values[15],*stage;
-    int ids[15],selected;
+    NSSlider* sliders[16];
+    NSTextField *labels[16],*values[16],*stage;
+    int ids[16],selected;
     NSTimer* timer;
 #ifdef STUMPWIZARD_STANDALONE
+    rack::PresetList presetList;
+    int panelTheme;
+    NSButton *ampSwitch,*ampSave,*ampReset;
     NSSegmentedControl* viewMode;
     NSTextField *cabCaption,*fxHelp,*fxPresetHelp;
     NSButton* resetEffect;
@@ -383,6 +389,14 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
 -(void)drawRect:(NSRect)dirty {
     [[NSColor colorWithCalibratedWhite:.14 alpha:1.] setFill];
     NSRectFill(dirty);
+#ifdef STUMPWIZARD_STANDALONE
+    if(panelTheme>0){
+        [swColor(rack::ampStyles[panelTheme-1].background) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(6,112,838,251) xRadius:10 yRadius:10] fill];
+        [[NSColor colorWithCalibratedWhite:.14 alpha:1.] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(644,250,190,100) xRadius:8 yRadius:8] fill];
+    }
+#endif
 }
 -(BOOL)isFlipped { return YES; }
 -(NSTextField*)label:(NSString*)s x:(int)x y:(int)y width:(int)w size:(int)size {
@@ -415,11 +429,11 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     NSString* iconFile=[[NSBundle mainBundle] pathForResource:@"Stumpwizard" ofType:@"icns"];
     if(iconFile) [logo setImage:[[[NSImage alloc] initWithContentsOfFile:iconFile] autorelease]];
     [logo setImageScaling:NSImageScaleProportionallyUpOrDown]; [self addSubview:logo];
-    [self label:@"STUMPWIZARD  /  AMP RACK" x:51 y:14 width:248 size:16];
+    [self label:@"Stumpwizards Guitar Toy Box" x:51 y:14 width:260 size:16];
     typeBadge=[[[SWTypeBadge alloc] initWithFrame:NSMakeRect(445,54,365,48)] autorelease];
     [self addSubview:typeBadge];
 #else
-    [self label:@"STUMPWIZARD   /   AMP RACK" x:22 y:14 width:395 size:19];
+    [self label:@"Stumpwizards Guitar Toy Box" x:22 y:14 width:395 size:19];
 #endif
 #ifdef STUMPWIZARD_STANDALONE
     viewMode=[NSSegmentedControl segmentedControlWithLabels:@[@"Amp / Cab",@"Effects Rack",@"Patch Bay"]
@@ -435,10 +449,16 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     preset=[self menu:rack::presets count:rack::ampCount tag:102 x:18 y:48 width:188];
     [preset addItemWithTitle:@"Custom"];
     amp=[self menu:rack::amps count:rack::ampCount tag:103 x:210 y:48 width:201];
-    cab=[self menu:rack::cabs count:6 tag:104 x:18 y:82 width:188];
+    cab=[self menu:rack::cabs count:rack::cabOff+1 tag:104 x:18 y:82 width:188];
     NSTextField* cabinetLabel=[self label:@"Cabinet" x:217 y:89 width:180 size:0];
 #ifdef STUMPWIZARD_STANDALONE
     cabCaption=cabinetLabel;
+    for(int i=0;i<rack::ampCount;++i)
+        [[amp itemAtIndex:i] setToolTip:str(rack::ampStyles[i].description)];
+    ampSwitch=[self button:@"Bright" tag:116 x:659 y:268 width:167 check:YES];
+    ampSave=[self button:@"Save" tag:118 x:648 y:304 width:77 check:NO];
+    [ampSave setToolTip:@"Save this amp to the Custom preset list"];
+    ampReset=[self button:@"Reset amp" tag:117 x:727 y:304 width:103 check:NO];
 #else
     (void)cabinetLabel;
 #endif
@@ -453,7 +473,10 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     enabled=[self button:@"Effect on" tag:106 x:680 y:49 width:145 check:YES];
 #endif
     stage=[self label:@"" x:443 y:89 width:370 size:12];
-    for(int i=0;i<15;++i){
+    for(int i=0;i<16;++i){
+#ifndef STUMPWIZARD_STANDALONE
+        if(i==15) break;
+#endif
         int x=i<9?22:443, y=i<9?120+39*i:120+43*(i-9);
         labels[i]=[self label:@"" x:x y:y+4 width:94 size:0];
 #ifdef STUMPWIZARD_STANDALONE
@@ -475,14 +498,16 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     for(NSView* control in @[module,enabled,effectSwitchLabel,stage,resetEffect,fxHelp,fxPresetHelp]){
         NSRect r=[control frame]; r.origin.x-=421; [control setFrame:r];
     }
-    for(int i=0;i<15;++i){
-        const int j=i<9 ? i : i-9;
-        const int x=145+(j%3)*273, y=113+(j/3)*125;
+    for(int i=0;i<16;++i){
+        const bool utility=i==0 || i==7 || i==8, fx=i>=9 && i<15;
+        const int j=utility?(i==0?0:i-6):fx?i-9:i==15?6:i-1;
+        const int x=utility||fx?145+(j%3)*273:108+(j%4)*211;
+        const int y=utility?363:113+(j/(fx?3:4))*125;
         [labels[i] setFrame:NSMakeRect(x-100,y,200,22)];
         [labels[i] setAlignment:NSTextAlignmentCenter];
         [sliders[i] setSliderType:NSSliderTypeCircular];
         [sliders[i] setFrame:NSMakeRect(x-48,y+20,96,96)];
-        [values[i] setFrame:NSMakeRect(x-100,y+111,200,21)];
+        [values[i] setFrame:NSMakeRect(x-100,y+(utility||fx?111:104),200,21)];
         [values[i] setAlignment:NSTextAlignmentCenter];
     }
     patchBoard=[[[SWPatchBoard alloc] initWithFrame:NSMakeRect(18,58,519,413)] autorelease];
@@ -582,14 +607,35 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
 }
 -(void)edit:(NSControl*)sender {
     int t=int([sender tag]), k=rack::slot(selected);
-    if(t>=0 && t<15) [self change:ids[t] value:[sender doubleValue]];
+    if(t>=0 && t<16) [self change:ids[t] value:[sender doubleValue]];
     else if(t==100) [self change:rack::Bypass value:[bypass state]];
     else if(t==101) [self change:rack::FxBypass value:[fxBypass state]];
+#ifdef STUMPWIZARD_STANDALONE
+    else if(t==118){
+        if(!macChoosePreset(ctl,rack::CustomBank::saveCommand,confirmAmpOverwrite))
+            [status setStringValue:@"Could not save custom amp. Check storage space and permissions."];
+    }
+#endif
     else if(t==102){
         int n=int([preset indexOfSelectedItem]);
+#ifdef STUMPWIZARD_STANDALONE
+        if(n>=0 && n<presetList.count-1 && !macChoosePreset(ctl,presetList.commands[n],nullptr))
+            [status setStringValue:@"Could not load this preset."];
+#else
         if(n>=0 && n<rack::ampCount) macRackPreset(ctl,n);
-    } else if(t==103) [self change:rack::Amp value:rack::modelValue(int([amp indexOfSelectedItem]))];
-    else if(t==104) [self change:rack::Cab value:[cab indexOfSelectedItem]/5.];
+#endif
+    }
+#ifdef STUMPWIZARD_STANDALONE
+    else if(t==103) macRackModel(ctl,int([amp indexOfSelectedItem]),false);
+    else if(t==117) macRackModel(ctl,int([amp indexOfSelectedItem]),true);
+    else if(t==116){
+        int key=rack::faces[int([amp indexOfSelectedItem])].toggle;
+        if(key>=0) [self change:key value:[ampSwitch state]];
+    }
+#else
+    else if(t==103) [self change:rack::Amp value:rack::modelValue(int([amp indexOfSelectedItem]))];
+#endif
+    else if(t==104) [self change:rack::Cab value:rack::cabValue(int([cab indexOfSelectedItem]))];
     else if(t==105) selected=std::clamp(int([module indexOfSelectedItem]),0,17);
     else if(t==106) [self change:k value:[enabled state]];
     else if(t==107){
@@ -642,10 +688,20 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
 #endif
     }
     int n=rack::choice(p[rack::Amp],rack::ampCount-1);
+#ifdef STUMPWIZARD_STANDALONE
+    if(presetList.rebuild(macSavedMask(ctl))){
+        [preset removeAllItems];
+        [preset setAutoenablesItems:NO];
+        for(int i=0;i<presetList.count;++i) [preset addItemWithTitle:str(presetList.titles[i])];
+        [[preset itemAtIndex:presetList.count-1] setEnabled:NO];
+    }
+    [preset selectItemAtIndex:presetList.row(macPresetSelection(ctl))];
+#else
     bool same=true;
     for(int i=0;i<rack::Bypass;++i) if(std::abs(p[i]-rack::factory[n][i])>.0005) same=false;
     [preset selectItemAtIndex:same?n:rack::ampCount];
-    [amp selectItemAtIndex:n]; [cab selectItemAtIndex:rack::choice(p[rack::Cab],5)];
+#endif
+    [amp selectItemAtIndex:n]; [cab selectItemAtIndex:rack::choice(p[rack::Cab],rack::cabOff)];
     [bypass setState:p[rack::Bypass]>=.5]; [fxBypass setState:p[rack::FxBypass]>=.5];
     [enabled setState:p[rack::slot(selected)]>=.5];
 #ifdef STUMPWIZARD_STANDALONE
@@ -660,6 +716,19 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
 #ifdef STUMPWIZARD_STANDALONE
     BOOL showEffects=[viewMode selectedSegment]==1;
     BOOL showPatch=[viewMode selectedSegment]==2;
+    const int theme=showEffects||showPatch?0:n+1;
+    if(theme!=panelTheme){
+        panelTheme=theme;
+        NSString* help=theme?str(rack::ampStyles[n].description):nil;
+        [amp setToolTip:help]; [typeBadge setToolTip:help];
+        [self setNeedsDisplay:YES];
+    }
+    const auto& face=rack::faces[n];
+    [cabCaption setStringValue:rack::choice(p[rack::Cab],rack::cabOff)==rack::pairedCab[n]?@"Cabinet / Matched":@"Cabinet / Custom"];
+    [ampSave setHidden:showPatch||showEffects];
+    [ampReset setHidden:showPatch||showEffects];
+    [ampSwitch setHidden:showPatch||showEffects||face.toggle<0];
+    if(face.toggle>=0){ [ampSwitch setTitle:str(face.switchLabel)]; [ampSwitch setState:p[face.toggle]>=.5]; }
     [typeBadge setHidden:showPatch];
     if(!showPatch) [typeBadge showIdentity:showEffects?selected:n effect:showEffects];
     for(NSView* control in @[patchBoard,patchPicker,patchUp,patchDown,patchToggle,patchEdit,patchDefault,patchHelp,patchHint])
@@ -668,23 +737,48 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     for(NSView* control in @[module,enabled,effectSwitchLabel,stage,resetEffect,fxHelp,fxPresetHelp])
         [control setHidden:!showEffects];
 #endif
-    for(int i=0;i<15;++i){
-        BOOL hide=(i==8 && n!=rack::deluxe) || i>=9+panel.count;
+    for(int i=0;i<16;++i){
 #ifdef STUMPWIZARD_STANDALONE
-        hide=hide || showPatch || ((i>=9)!=bool(showEffects));
+        bool fx=i>=9 && i<15,utility=i==0||i==7||i==8;
+        int j=i==15?6:i-1;
+        BOOL hide=showPatch || fx!=bool(showEffects) || (fx?i>=9+panel.count:(!utility && j>=face.count));
+#else
+        BOOL hide=(i==8 && n!=rack::deluxe) || i>=9+panel.count;
 #endif
         [labels[i] setHidden:hide]; [values[i] setHidden:hide]; [sliders[i] setHidden:hide];
         if(hide) continue;
+#ifdef STUMPWIZARD_STANDALONE
+        int key=utility?(i==0?rack::Input:i==7?rack::Mic:rack::Level):fx?panel.controls[i-9].id:face.knobs[j].id;
+        ids[i]=key;
+        [sliders[i] setEnabled:key!=rack::Mic || rack::choice(p[rack::Cab],rack::cabOff)!=rack::cabOff];
+        [labels[i] setStringValue:str(utility?rack::names[key]:fx?panel.controls[i-9].label:face.knobs[j].label)];
+#else
         int key=i<8 ? rack::Input+i : i==8 ? int(rack::Spring) : panel.controls[i-9].id;
         ids[i]=key;
         [labels[i] setStringValue:str(i<8?rack::names[key]:i==8?"Spring":panel.controls[i-9].label)];
+#endif
 #ifdef STUMPWIZARD_STANDALONE
+        if(!utility&&!fx){
+            const bool light=rack::ampStyles[n].light;
+            NSColor* ink=swColor(light?0x151515:0xfff7e8);
+            [labels[i] setTextColor:ink]; [values[i] setTextColor:ink];
+            SWLargeKnob* knob=(SWLargeKnob*)sliders[i];
+            if(knob.lightPanel!=light){knob.lightPanel=light; [knob setNeedsDisplay:YES];}
+        }
         [sliders[i] setAccessibilityLabel:[labels[i] stringValue]];
 #endif
         [sliders[i] setDoubleValue:p[key]];
         String128 text{}; ctl->getParamStringByValue(key,p[key],text);
         char ascii[128]{};
         for(int j=0;j<127 && text[j];++j) ascii[j]=char(text[j]);
+#ifdef STUMPWIZARD_STANDALONE
+        if(!fx&&!utility){
+            if(key==rack::Speed) std::snprintf(ascii,sizeof(ascii),"%.1f Hz",2+8*p[key]);
+            else if(key==rack::Notch && p[key]==0) std::snprintf(ascii,sizeof(ascii),"Off");
+            else if(key==rack::Notch) std::snprintf(ascii,sizeof(ascii),"%.0f Hz",60+740*p[key]);
+            else std::snprintf(ascii,sizeof(ascii),"%.1f",10*p[key]);
+        }
+#endif
         [values[i] setStringValue:str(ascii)];
     }
 #ifdef STUMPWIZARD_STANDALONE
@@ -694,9 +788,8 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     }
     if(audio->input && !audio->running){audio->stop(); [status setStringValue:@"Stream interrupted. Check devices and restart."];}
     [start setTitle:audio->running?@"Stop":@"Start"];
-    tuner::Samples samples;
     const bool live=audio->running.load();
-    [tunerView showPitch:live && audio->tuningInput.read(samples)?tuner::estimate(samples):tuner::Pitch{} listening:live];
+    [tunerView showPitch:tunerTracker.poll(audio->tuningInput,live,80) listening:live];
     if(audio->running) [status setStringValue:[NSString stringWithFormat:@"Live    /    48 kHz    /    Input peak  %.1f dBFS",20*std::log10(std::max(1e-6,double(audio->peak.load())))]];
 #endif
 }
@@ -781,6 +874,9 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
     for(int model=0; model<rack::ampCount; ++model) {
         [viewMode setSelectedSegment:0]; [self edit:viewMode];
         [amp selectItemAtIndex:model]; [self edit:amp];
+        if([cab indexOfSelectedItem]!=rack::pairedCab[model]) return NO;
+        [cab selectItemAtIndex:rack::cabOff]; [self edit:cab];
+        if(ctl->getParamNormalized(rack::Cab)!=1.) return NO;
         if([typeBadge isHidden] || ![typeBadge showsIdentity:model effect:NO]) return NO;
         [viewMode setSelectedSegment:2]; [self edit:viewMode];
         if(![typeBadge isHidden] || [patchBoard displayedAmp]!=model) return NO;
@@ -838,6 +934,39 @@ static void swFit(NSString* text, NSPoint point, CGFloat width, CGFloat initial,
 @end
 
 #ifdef STUMPWIZARD_STANDALONE
+// Keep the rack in design coordinates so AppKit transforms mouse events too.
+@interface SWRackViewport : NSView {
+    SWRackPanel140* rackPanel;
+}
+-(instancetype)initWithPanel:(SWRackPanel140*)panel;
+@end
+@implementation SWRackViewport
+-(instancetype)initWithPanel:(SWRackPanel140*)panel {
+    self=[super initWithFrame:[panel frame]];
+    if(self){
+        rackPanel=panel;
+        [panel setAutoresizesSubviews:NO];
+        [self addSubview:panel];
+    }
+    return self;
+}
+-(void)resizeSubviewsWithOldSize:(NSSize)oldSize {
+    if(!rackPanel) return;
+    const NSRect area=[self bounds];
+    const double h=H+135;
+    const double zoom=std::min(NSWidth(area)/W,NSHeight(area)/h);
+    if(zoom<=0) return;
+    [rackPanel setFrame:NSMakeRect((NSWidth(area)-W*zoom)/2,(NSHeight(area)-h*zoom)/2,W*zoom,h*zoom)];
+    [rackPanel setBounds:NSMakeRect(0,0,W,h)];
+    [rackPanel setNeedsDisplay:YES];
+    [self setNeedsDisplay:YES];
+}
+-(void)drawRect:(NSRect)dirty {
+    [swColor(0x161718) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:dirty xRadius:0 yRadius:0] fill];
+}
+@end
+
 @interface SWRackDelegate140 : NSObject
 @end
 @implementation SWRackDelegate140
@@ -860,10 +989,13 @@ int main(int argc,const char* argv[]){
             return ok?0:2;
         }
         NSWindow* window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,W,H+135)
-            styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable) backing:NSBackingStoreBuffered defer:NO];
+            styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable) backing:NSBackingStoreBuffered defer:NO];
         [window setReleasedWhenClosed:NO];
-        [window setTitle:@"Stumpwizard Amp Rack | Tuner and Pedal Switches"];
-        [window setContentView:panel];
+        [window setTitle:@"Stumpwizards Guitar Toy Box"];
+        [window setContentMinSize:NSMakeSize(W*.75,(H+135)*.75)];
+        SWRackViewport* viewport=[[SWRackViewport alloc] initWithPanel:panel];
+        [window setContentView:viewport];
+        [viewport release];
         [window center]; [window makeKeyAndOrderFront:nil];
         [app activateIgnoringOtherApps:YES];
         [app run];
@@ -913,4 +1045,3 @@ public:
 };
 IPlugView* makeMacEditor(IEditController* ctl){return new MacEditor(ctl);}
 #endif
-

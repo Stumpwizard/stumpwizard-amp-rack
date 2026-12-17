@@ -11,7 +11,23 @@
 #include <stdint.h>
 typedef long NSInteger;
 typedef unsigned long NSUInteger;
-struct NSRect { double x,y,w,h; };
+using CGFloat=double;
+struct NSPoint { double x,y; };
+struct NSSize { double width,height; };
+struct NSRect { NSPoint origin; NSSize size; };
+static NSPoint NSMakePoint(double x,double y){return {x,y};}
+static NSSize NSMakeSize(double x,double y){return {x,y};}
+static bool NSEqualSizes(NSSize a,NSSize b){return a.width==b.width&&a.height==b.height;}
+static double NSMinX(NSRect r){return r.origin.x;}
+static double NSMinY(NSRect r){return r.origin.y;}
+static double NSWidth(NSRect r){return r.size.width;}
+static double NSHeight(NSRect r){return r.size.height;}
+static double NSMaxX(NSRect r){return NSMinX(r)+NSWidth(r);}
+static double NSMidX(NSRect r){return NSMinX(r)+NSWidth(r)/2;}
+static double NSMidY(NSRect r){return NSMinY(r)+NSHeight(r)/2;}
+static bool NSPointInRect(NSPoint p,NSRect r){return p.x>=NSMinX(r)&&p.x<NSMaxX(r)&&p.y>=NSMinY(r)&&p.y<NSMinY(r)+NSHeight(r);}
+static bool NSContainsRect(NSRect r,NSRect s){return NSMinX(s)>=NSMinX(r)&&NSMaxX(s)<=NSMaxX(r)&&NSMinY(s)>=NSMinY(r)&&NSMinY(s)+NSHeight(s)<=NSMinY(r)+NSHeight(r);}
+static NSRect NSInsetRect(NSRect r,double x,double y){return {{NSMinX(r)+x,NSMinY(r)+y},{NSWidth(r)-2*x,NSHeight(r)-2*y}};}
 static NSRect NSMakeRect(double x,double y,double w,double h){ return {x,y,w,h}; }
 __attribute__((objc_root_class))
 @interface NSObject { Class isa; }
@@ -104,6 +120,7 @@ extern "C" void NSRectFill(NSRect);
 -(void)run;
 @end
 #ifdef STUMPWIZARD_STANDALONE
+#include "AppKitCross.h"
 @interface AVCaptureDevice:NSObject
 +(NSInteger)authorizationStatusForMediaType:(NSString*)type;
 +(void)requestAccessForMediaType:(NSString*)type completionHandler:(void(^)(BOOL))block;
@@ -128,4 +145,5 @@ int AudioQueueDispose(AudioQueueRef,unsigned char);
 }
 #endif
 #endif
+
 

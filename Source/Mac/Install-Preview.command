@@ -2,9 +2,9 @@
 set -euo pipefail
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
-die(){ printf 'Amp Rack installer: %s\n' "$*" >&2; exit 1; }
-app='Stumpwizard Amp Rack.app'
-exe='Stumpwizard Amp Rack'
+die(){ printf 'Guitar Toy Box installer: %s\n' "$*" >&2; exit 1; }
+app='Stumpwizards Guitar Toy Box.app'
+exe='Stumpwizards Guitar Toy Box'
 id='com.stumpwizardstudios.amprack.app'
 base="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 [[ $# -le 1 ]] || die 'Use --verify-only, or no arguments to install.'
@@ -26,7 +26,7 @@ actual="$(/usr/bin/shasum -a 256 Payload.zip)"
 if ((!verify)); then
     printf '%s\n' 'Local preview: ad-hoc signed, not notarized by Apple.' \
       'An integrity check does not identify the publisher or make Gatekeeper trust this app.' \
-      'Install only if you trust the source. Quit any running copy of Amp Rack first.'
+      'Install only if you trust the source. Quit any running copy of Guitar Toy Box first.'
     printf 'Install in ~/Applications? Type INSTALL to continue: '
     read -r choice || die 'No confirmation received.'
     [[ "$choice" == INSTALL ]] || die 'Cancelled; no changes made.'
@@ -93,7 +93,7 @@ for source in "$base/Install-Preview.command" "$base/Payload.zip"; do
   fi
 done
 if [[ -e "$dest" ]]; then
-  backup="$(/usr/bin/mktemp -d "$apps/Amp Rack Backup.XXXXXXXX")"
+  backup="$(/usr/bin/mktemp -d "$apps/Guitar Toy Box Backup.XXXXXXXX")"
   /bin/mv "$dest" "$backup/$app"
 fi
 [[ ! -e "$dest" && ! -L "$dest" ]] || die 'The destination changed during installation.'

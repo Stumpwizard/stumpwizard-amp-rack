@@ -15,7 +15,7 @@ IEditController* createStandaloneRackController();
 
 namespace {
 constexpr int contentWidth = 708;
-constexpr int contentHeight = 535;
+constexpr int contentHeight = 615;
 constexpr int inputId = 201, outputId = 202, channelId = 203, startId = 204, refreshId = 205;
 constexpr COLORREF background = RGB(22, 23, 24);
 constexpr COLORREF foreground = RGB(240, 232, 213);
@@ -65,6 +65,11 @@ public:
             scale = GetDeviceCaps(screen, LOGPIXELSX) / 96.f;
             ReleaseDC(nullptr, screen);
         }
+        // Keep the audio controls accessible at high desktop scaling.
+        RECT work{};
+        if(SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0))
+            scale=std::min({scale,(work.bottom-work.top-65)/float(contentHeight),
+                            (work.right-work.left-30)/float(contentWidth)});
         IPlugViewContentScaleSupport* scaleSupport{};
         if (view->queryInterface(IPlugViewContentScaleSupport_iid, reinterpret_cast<void**>(&scaleSupport)) == kResultOk) {
             scaleSupport->setContentScaleFactor(scale);
@@ -81,10 +86,10 @@ public:
         wc.hIcon = bigIcon;
         wc.hIconSm = smallIcon;
         if (!RegisterClassExW(&wc)) return false;
-        constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+        constexpr DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
         RECT rect{0, 0, px(contentWidth), px(contentHeight)};
         AdjustWindowRectEx(&rect, style, FALSE, 0);
-        window = CreateWindowExW(0, wc.lpszClassName, L"Stumpwizard Amp Rack", style, CW_USEDEFAULT, CW_USEDEFAULT,
+        window = CreateWindowExW(0, wc.lpszClassName, L"Stumpwizards Guitar Toy Box", style, CW_USEDEFAULT, CW_USEDEFAULT,
                                  rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, instance, this);
         if (!window) return false;
         ShowWindow(window, show);
@@ -123,18 +128,30 @@ private:
     LRESULT message(HWND target, UINT msg, WPARAM w, LPARAM l) {
         switch (msg) {
             case WM_CREATE: return createControls() ? 0 : -1;
+            case WM_GETMINMAXINFO: {
+                RECT minimum{0,0,531,462};
+                AdjustWindowRectEx(&minimum,WS_OVERLAPPEDWINDOW,FALSE,0);
+                reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize =
+                    POINT{minimum.right-minimum.left,minimum.bottom-minimum.top};
+                return 0;
+            }
+            case WM_SIZE:
+                if (w != SIZE_MINIMIZED && status) layout(LOWORD(l), HIWORD(l));
+                return 0;
             case WM_ERASEBKGND: return 1;
             case WM_PAINT: {
                 PAINTSTRUCT paint{};
                 const HDC dc = BeginPaint(target, &paint);
                 if (dc) {
-                    RECT area{0, px(410), px(contentWidth), px(contentHeight)};
+                    RECT area{};
+                    GetClientRect(target, &area);
                     FillRect(dc, &area, brush);
+                    SetViewportOrgEx(dc, left, top, nullptr);
                     HBRUSH line = CreateSolidBrush(RGB(68, 66, 61));
-                    RECT separator{px(28), px(410), px(680), px(411)};
+                    RECT separator{px(28), px(490), px(680), px(491)};
                     FillRect(dc, &separator, line);
                     DeleteObject(line);
-                    RECT meter{px(576), px(506), px(680), px(512)};
+                    RECT meter{px(576), px(586), px(680), px(592)};
                     line = CreateSolidBrush(RGB(68, 66, 61));
                     FillRect(dc, &meter, line);
                     DeleteObject(line);
@@ -183,38 +200,69 @@ private:
         }
         return DefWindowProcW(target, msg, w, l);
     }
-    bool createControls() {
-        font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    struct Placement { HWND handle; int x, y, width, height, id; };
+    std::vector<Placement> controls;
+    int left{}, top{};
+    void layout(int width,int height) {
+        scale=std::clamp(std::min(width/float(contentWidth),height/float(contentHeight)),.5f,4.f);
+        left=(width-px(contentWidth))/2;
+        top=(height-px(contentHeight))/2;
+        IPlugViewContentScaleSupport* support{};
+        if(view->queryInterface(IPlugViewContentScaleSupport_iid,reinterpret_cast<void**>(&support))==kResultOk){
+            support->setContentScaleFactor(scale);
+            support->release();
+        }
+        HWND editor=FindWindowExW(window,nullptr,L"StumpwizardAmpRackWindow_7B3EE9FA",nullptr);
+        MoveWindow(editor,left,top,px(contentWidth),px(490),FALSE);
+        const HFONT previous=font;
+        if(auto replacement=makeFont()) font=replacement;
+        for(const auto& c:controls){
+            SendMessageW(c.handle,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+            MoveWindow(c.handle,left+px(c.x),top+px(c.y),px(c.width),px(c.height),FALSE);
+            if(c.id==channelId || c.id==inputId || c.id==outputId)
+                SendMessageW(c.handle,CB_SETDROPPEDWIDTH,px(c.id==channelId ? 65 : 350),0);
+        }
+        if(previous!=font) DeleteObject(previous);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+    HFONT makeFont() const {
+        return CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    }
+    bool createControls() {
+        font=makeFont();
         brush = CreateSolidBrush(background);
         if (!font || !brush || view->attached(window, kPlatformTypeHWND) != kResultOk) return false;
-        label(L"INPUT DEVICE", 28, 422, 215);
-        label(L"CH.", 250, 422, 51);
-        label(L"OUTPUT DEVICE", 307, 422, 210);
-        input = combo(inputId, 28, 445, 215);
-        channel = combo(channelId, 250, 445, 50);
-        output = combo(outputId, 307, 445, 211);
-        start = child(L"BUTTON", L"Start", WS_TABSTOP | BS_PUSHBUTTON, startId, 528, 444, 70, 25);
-        refreshButton = child(L"BUTTON", L"Refresh", WS_TABSTOP | BS_PUSHBUTTON, refreshId, 606, 444, 74, 25);
-        status = label(L"", 28, 496, 435);
-        label(L"INPUT SIGNAL", 483, 496, 92);
+        label(L"INPUT DEVICE", 28, 502, 215);
+        label(L"CH.", 250, 502, 51);
+        label(L"OUTPUT DEVICE", 307, 502, 210);
+        input = combo(inputId, 28, 525, 215);
+        channel = combo(channelId, 250, 525, 50);
+        output = combo(outputId, 307, 525, 211);
+        start = child(L"BUTTON", L"Start", WS_TABSTOP | BS_PUSHBUTTON, startId, 528, 524, 70, 25);
+        refreshButton = child(L"BUTTON", L"Refresh", WS_TABSTOP | BS_PUSHBUTTON, refreshId, 606, 524, 74, 25);
+        status = label(L"", 28, 576, 435);
+        label(L"INPUT SIGNAL", 483, 576, 92);
         if (!input || !output || !channel || !start || !refreshButton || !status) return false;
         refresh();
         SetTimer(window, 1, 60, nullptr);
         return true;
     }
-    HWND child(const wchar_t* cls, const wchar_t* text, DWORD flags, int id, int x, int y, int w, int h) const {
+    HWND child(const wchar_t* cls, const wchar_t* text, DWORD flags, int id, int x, int y, int w, int h) {
         const auto handle = CreateWindowExW(0, cls, text, flags | WS_CHILD | WS_VISIBLE,
                                             px(x), px(y), px(w), px(h), window,
                                             id ? reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)) : nullptr,
                                             instance, nullptr);
-        if (handle) SendMessageW(handle, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        if (handle) {
+            controls.push_back({handle,x,y,w,h,id});
+            SendMessageW(handle, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        }
         return handle;
     }
-    HWND label(const wchar_t* text, int x, int y, int w) const {
+    HWND label(const wchar_t* text, int x, int y, int w) {
         return child(L"STATIC", text, SS_LEFT | SS_CENTERIMAGE, 0, x, y, w, 23);
     }
-    HWND combo(int id, int x, int y, int w) const {
+    HWND combo(int id, int x, int y, int w) {
         const auto box = child(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, id, x, y, w, 210);
         SendMessageW(box, CB_SETDROPPEDWIDTH, px(id == channelId ? 65 : 350), 0);
         return box;
@@ -293,7 +341,8 @@ private:
         const auto display = sample > .001f ? std::clamp((20.f * std::log10(sample) + 55.f) / 55.f, 0.f, 1.f) : 0.f;
         if (display == meterValue) return;
         meterValue = display;
-        RECT meter{px(576), px(506), px(680), px(512)};
+        RECT meter{px(576), px(586), px(680), px(592)};
+        OffsetRect(&meter,left,top);
         InvalidateRect(window, &meter, FALSE);
     }
     static std::wstring error(HRESULT hr) {
@@ -327,14 +376,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetProcessDPIAware();
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com)) {
-        MessageBoxW(nullptr, L"Windows audio initialization failed.", L"Stumpwizard Amp Rack", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, L"Windows audio initialization failed.", L"Stumpwizards Guitar Toy Box", MB_OK | MB_ICONERROR);
         return 1;
     }
     int exitCode = 0;
     {
         Application app;
         if (!app.open(instance, show)) {
-            MessageBoxW(nullptr, L"Could not open the amp rack.", L"Stumpwizard Amp Rack", MB_OK | MB_ICONERROR);
+            MessageBoxW(nullptr, L"Could not open Guitar Toy Box.", L"Stumpwizards Guitar Toy Box", MB_OK | MB_ICONERROR);
             exitCode = 1;
         } else {
             MSG message{};

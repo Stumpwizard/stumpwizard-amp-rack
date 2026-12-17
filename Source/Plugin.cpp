@@ -7,6 +7,12 @@
 #endif
 #include <windows.h>
 #include "Resources.h"
+#ifdef STUMPWIZARD_STANDALONE
+#include "WindowsLive.h"
+#endif
+#endif
+#ifdef SW_STANDALONE_AMPS
+#include "CustomPresets.h"
 #endif
 #include <atomic>
 #include <cstdio>
@@ -34,7 +40,7 @@ IPlugView* makeMacEditor(IEditController*);
 namespace {
 DECLARE_UID(processorId, 0x7B3EE9FA, 0xAD064D6E, 0xBD1FCE11, 0xA5E20D3B)
 DECLARE_UID(controllerId, 0xA27D17F3, 0xC8F340DE, 0x8F6D192A, 0x1149E643)
-constexpr char product[] = "Stumpwizard Amp Rack";
+constexpr char product[] = "Stumpwizards Guitar Toy Box";
 constexpr char vendor[] = "Stumpwizard Studios";
 constexpr char version[] = "1.4.0";
 
@@ -492,18 +498,68 @@ public:
     }
     void end(ParamID id) { if (handler) handler->endEdit(id); }
     void edit(ParamID id, double value) { begin(id); change(id, value); end(id); }
+#ifdef SW_STANDALONE_AMPS
+    rack::CustomBank custom;
+    bool preferCustom=false;
+    int presetSelection() const {
+        const int n=rack::choice(values[rack::Amp],rack::ampCount-1);
+        const bool saved=custom.has(n) && rack::CustomBank::matches(values,custom.slots[n]);
+        if(saved && preferCustom) return n+rack::ampCount;
+        if(rack::CustomBank::matches(values,rack::factory[n])) return n;
+        return saved?n+rack::ampCount:rack::CustomBank::unsaved;
+    }
+    bool choosePreset(int command,rack::CustomBank::Confirm confirm=nullptr,void* context=nullptr){
+        if(command==rack::CustomBank::saveCommand){
+            int n=rack::choice(values[rack::Amp],rack::ampCount-1);
+            rack::CustomBank::Record existing{};
+            const bool replace=custom.has(n) || rack::CustomBank::transfer(n,existing,false);
+            if(replace){
+                if(!confirm) return false;
+                if(!confirm(n,context)) return true; // Cancel leaves both the live edits and saved copy intact.
+            }
+            if(!custom.save(n,values,replace)) return false;
+            preferCustom=true;
+        }else if(command>=0 && command<rack::ampCount) recall(command);
+        else if(command>=rack::ampCount && command<2*rack::ampCount){
+            const int n=command-rack::ampCount;
+            if(!custom.has(n)) return false;
+            memory[rack::choice(values[rack::Amp],rack::ampCount-1)]=values;
+            edit(rack::Amp,rack::modelValue(n));
+            for(int key:rack::savedKeys) edit(key,custom.slots[n][key]);
+            memory[n]=values;
+            preferCustom=true;
+        }
+        return true;
+    }
+    std::array<rack::Values,rack::ampCount> memory=rack::factory;
+    void selectModel(int n,bool reset=false){
+        preferCustom=false;
+        const int old=rack::choice(values[rack::Amp],rack::ampCount-1);
+        memory[old]=values;
+        if(reset) memory[n]=rack::factory[n];
+        edit(rack::Amp,rack::modelValue(n));
+        if(!reset) edit(rack::Cab,rack::cabValue(rack::pairedCab[n]));
+        for(int i=0;i<rack::Count;++i)
+            if(rack::ampControl(i)) edit(i,memory[n][i]);
+    }
+#endif
     void recall(int preset) {
         IComponentHandler2* group{};
         if (handler) handler->queryInterface(IComponentHandler2_iid, reinterpret_cast<void**>(&group));
         const bool grouped = group && group->startGroupEdit() == kResultOk;
+#ifdef SW_STANDALONE_AMPS
+        selectModel(preset,true);
+        for(int id:{rack::Cab,rack::Input,rack::Mic,rack::Level}) edit(id,rack::factory[preset][id]);
+#else
         for (unsigned id = 0; id < rack::Bypass; ++id) edit(id, rack::factory[preset][id]);
         if (preset==rack::deluxe) edit(rack::Spring,rack::defaults[rack::Spring]);
+ #endif
         if (grouped) group->finishGroupEdit();
         if (group) group->release();
     }
     void format(ParamID id, ParamValue value, char* out, size_t size) {
         if (id == rack::Amp) std::snprintf(out, size, "%s", rack::amps[rack::choice(value, rack::ampCount-1)]);
-        else if (id == rack::Cab) std::snprintf(out, size, "%s", rack::cabs[rack::choice(value, 5)]);
+        else if (id == rack::Cab) std::snprintf(out, size, "%s", rack::cabs[rack::choice(value, rack::cabOff)]);
         else if (rack::steps(id) == 1) std::snprintf(out, size, "%s", value >= .5 ? "On" : "Off");
         else if (id == rack::Input || id == rack::Level)
             std::snprintf(out, size, "%+.1f dB", normalizedParamToPlain(id, value));
@@ -584,6 +640,14 @@ private:
 
 #ifdef __APPLE__
 void macRackEdit(IEditController* c,int key,double v){static_cast<Controller*>(c)->edit(key,v);}
+#ifdef STUMPWIZARD_STANDALONE
+unsigned macSavedMask(IEditController* c){return static_cast<Controller*>(c)->custom.available;}
+int macPresetSelection(IEditController* c){return static_cast<Controller*>(c)->presetSelection();}
+bool macChoosePreset(IEditController* c,int cmd,rack::CustomBank::Confirm confirm){
+    return static_cast<Controller*>(c)->choosePreset(cmd,confirm);
+}
+void macRackModel(IEditController* c,int n,bool reset){static_cast<Controller*>(c)->selectModel(n,reset);}
+#endif
 void macRackPreset(IEditController* c,int n){static_cast<Controller*>(c)->recall(n);}
 #endif
 #ifdef STUMPWIZARD_STANDALONE
@@ -604,9 +668,3 @@ extern "C" __attribute__((visibility("default"))) bool ModuleEntry(void*) { retu
 extern "C" __attribute__((visibility("default"))) bool ModuleExit() { return true; }
 #endif
 #endif
-
-
-
-
-
-

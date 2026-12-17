@@ -27,9 +27,10 @@ public:
             phase=0; sum=0.f;
         }
     }
-    bool read(Samples& result) const {
+    bool read(Samples& result,unsigned* position=nullptr) const {
         const unsigned end=written.load(std::memory_order_acquire);
         if(end<sampleCount) return false;
+        if(position) *position=end;
         const unsigned start=end-sampleCount;
         for(unsigned i=0;i<sampleCount;++i)
             result[i]=ring[(start+i)&(capacity-1)].load(std::memory_order_relaxed);
@@ -70,9 +71,85 @@ inline Pitch estimate(const Samples& x) {
     const int note=int(std::lround(midi));
     return {hz,100*(midi-note),note};
 }
+// UI thread only. Keep the detector precise and stabilize just the display.
+struct Reading {
+    int midi=-1, step=0;
+    bool tuned=false;
+    const char* guidance(bool live) const {
+        if(midi<0) return live?"Play one string":"Start audio to tune";
+        return tuned?"In tune":step<0?"Tune up":"Tune down";
+    }
+};
+class Tracker {
+    Reading shown{};
+    double previous=0, older=0, filtered=0;
+    unsigned streak=0, silence=0, position=0, drift=0, missing=0;
+    Reading hold(unsigned ms){
+        drift=0;
+        silence=std::min(2000u,silence+ms);
+        if(shown.tuned && silence>=1600) shown={};
+        return shown;
+    }
+public:
+    Reading update(Pitch raw,unsigned elapsedMs){
+        if(raw.midi<0){
+            missing=std::min(500u,missing+elapsedMs);
+            if(missing>=150) streak=0;
+            return hold(elapsedMs);
+        }
+        missing=0;
+        const double now=100.*raw.midi+raw.cents;
+        // Use the same three fresh estimates for the center dot and confirmation.
+        const double center=(older+previous+now)/3.;
+        const double spread=std::max({older,previous,now})-std::min({older,previous,now});
+        streak=std::abs(now-previous)<28.?std::min(3u,streak+1):1;
+        older=previous;
+        previous=now;
+        if(streak<3) return hold(elapsedMs);
+        const bool changed=shown.midi<0 || std::abs(center-shown.midi*100.)>60.;
+        if(changed){
+            shown={int(std::lround(center/100.)),0,false};
+            drift=0;
+        }
+        if(changed || silence>=350) filtered=center;
+        else filtered+=std::min(1.,elapsedMs/280.)*(center-filtered);
+        silence=0;
+        const double error=filtered-100.*shown.midi;
+        const double distance=std::abs(error);
+        // Keep a confirmed note green through small pitch fluctuations.
+        if(shown.tuned){
+            drift=distance>7.?drift+elapsedMs:0;
+            if(drift<200) return shown;
+            shown.tuned=false;
+            drift=0;
+        }
+        const double recent=center-100.*shown.midi;
+        if(std::abs(recent)<=4. && spread<=12.){
+            filtered=center;
+            shown.tuned=true;
+            shown.step=0;
+            return shown;
+        }
+        const int old=std::abs(shown.step);
+        const int band=distance>(old==3?26.:34.)?3:
+                       distance>(old>=2?11.:18.)?2:1;
+        // Never leave the center lit for an unconfirmed or passing pitch.
+        const double direction=distance>4.?error:std::abs(recent)>4.?recent:now-100.*shown.midi;
+        shown.step=direction<0?-band:band;
+        return shown;
+    }
+    Reading poll(const Feed& feed,bool live,unsigned elapsedMs){
+        if(!live){*this=Tracker{};return shown;}
+        Samples samples;
+        unsigned end=0;
+        if(!feed.read(samples,&end) || end==position) return update({},elapsedMs);
+        position=end;
+        return update(estimate(samples),elapsedMs);
+    }
+};
+
 inline const char* noteName(int midi){
     static constexpr const char* notes[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
     return notes[(midi%12+12)%12];
 }
 } // namespace tuner
-

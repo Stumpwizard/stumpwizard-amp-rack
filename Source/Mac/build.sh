@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name="Stumpwizard Amp Rack"
+name="Stumpwizards Guitar Toy Box"
 for ext in app vst3; do
   dest="out-mac/$name.$ext"
   mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"

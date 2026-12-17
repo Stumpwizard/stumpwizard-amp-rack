@@ -1,6 +1,6 @@
-# Stumpwizard Amp Rack local preview for Mac
+# Stumpwizards Guitar Toy Box local preview for Mac
 
-This is the guitar Amp Rack standalone, not a radio receiver or a VST3 installer.
+This guide covers the standalone app.
 Apple silicon and macOS 14 or later only. Xcode or Command Line Tools are used
 to build, never to install or play. The standalone links Apple's system audio,
 UI and C++ libraries; no Homebrew, MacPorts, third-party runtime downloads,
@@ -14,7 +14,7 @@ Use a version-controlled known-good source revision as the release input.
 
 1. Extract the preview ZIP together in one folder. Verify its separately
    communicated SHA-256 value if provided.
-2. Quit any running Amp Rack, then open Terminal in the extracted folder and
+2. Quit any running Guitar Toy Box, then open Terminal in the extracted folder and
    run `/bin/bash ./Install-Preview.command --verify-only`. This checks the
    payload checksum and the signed inventory and bundle, without installing
    or launching.
@@ -26,7 +26,7 @@ Use a version-controlled known-good source revision as the release input.
    persistence to a session-only build.
 4. Open the app from Finder. This preview is **ad-hoc signed, not notarized**.
    macOS may block the first launch. If you know and trust the source and
-   want to proceed, follow [Apple’s per-app Open Anyway instructions](https://support.apple.com/en-us/102445). A managed Mac may not permit it.
+   want to proceed, follow [Appleâ€™s per-app Open Anyway instructions](https://support.apple.com/en-us/102445). A managed Mac may not permit it.
    Do not disable security protections. The installer does not remove quarantine.
 5. Select the intended input/output in macOS Sound before starting audio.
    Grant ordinary microphone access if macOS prompts; use an instrument

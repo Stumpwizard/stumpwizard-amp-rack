@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LiveAudioCore.h"
+#include "WindowsLive.h"
 #include "Rack.h"
 #include <audioclient.h>
 #include <avrt.h>
@@ -216,6 +217,7 @@ public:
             SetEvent(shutdown.handle);
             worker.join();
         }
+        winlive::meter.clear();
         peak.store(0, std::memory_order_relaxed);
     }
     void parameter(unsigned id, double value) {
@@ -252,6 +254,7 @@ private:
         const HANDLE priority = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
         const auto previous = _mm_getcsr();
         _mm_setcsr(previous | 0x8040);
+        winlive::meter.live=true;
         PostMessageW(owner, statusMessage, render.format.sampleRate, S_OK);
         const HANDLE events[] = {shutdown.handle, capture.event.handle, render.event.handle};
         for (;;) {
@@ -290,6 +293,7 @@ private:
             const auto offset = channel * f.bytes;
             for (UINT32 i = 0; i < frames; ++i) {
                 const float value = silent ? 0.f : decode(data + i * f.stride + offset, f.type);
+                winlive::meter.push(value,f.sampleRate);
                 queue.push(value);
                 highest = std::max(highest, std::abs(value));
             }
@@ -312,6 +316,8 @@ private:
         if (!data) return output.ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT);
         rack::Values values;
         for (unsigned i = 0; i < rack::Count; ++i) values[i] = controls[i].load(std::memory_order_relaxed);
+        rack::PatchOrder order;
+        if(winlive::routing.read(order)) engine.setPatch(order);
         engine.controls(values);
         queue.begin(frames);
         const auto& f = stream.format;
@@ -325,4 +331,3 @@ private:
     std::thread worker;
 };
 } // namespace live
-

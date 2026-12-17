@@ -2,6 +2,9 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 int main(int argc,char** argv) {
     auto p=rack::factory[2]; p[rack::Level]=.44;
@@ -36,4 +39,5 @@ int main(int argc,char** argv) {
     assert(energy>0.001);
     std::printf("%llu\n",(unsigned long long)digest);
 }
+
 

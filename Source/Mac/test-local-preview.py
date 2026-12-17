@@ -8,12 +8,12 @@ import subprocess
 import tempfile
 import zipfile
 
-APP = "Stumpwizard Amp Rack.app"
-BINARY = "Stumpwizard Amp Rack"
+APP = "Stumpwizards Guitar Toy Box.app"
+BINARY = "Stumpwizards Guitar Toy Box"
 BUNDLE = "com.stumpwizardstudios.amprack.app"
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="Amp Rack installer test ") as d:
+    with tempfile.TemporaryDirectory(prefix="Guitar Toy Box installer test ") as d:
         root=Path(d)
         mocks=root/"stubs"
         mocks.mkdir()
@@ -24,14 +24,14 @@ def main():
             "/usr/libexec/PlistBuddy":'''case "$2" in
                 *CFBundleIdentifier) printf '%s\\n' "com.stumpwizardstudios.amprack.app";;
                 *LSMinimumSystemVersion) echo 14.0;;
-                *CFBundleExecutable) echo 'Stumpwizard Amp Rack';;
+                *CFBundleExecutable) echo 'Stumpwizards Guitar Toy Box';;
             esac''',
             "/usr/bin/file":"echo 'Mach-O 64-bit executable arm64'",
             "/usr/bin/codesign":'test -f "${!#}/Contents/Resources/mock-seal"',
             "/usr/bin/xattr":"exit 1",
             "/usr/bin/ditto":'''if [[ "$1" == -x ]]; then
                 /usr/bin/unzip -q "$3" -d "$4" || exit $?
-                /bin/chmod +x "$4/Stumpwizard Amp Rack.app/Contents/MacOS/Stumpwizard Amp Rack"
+                /bin/chmod +x "$4/Stumpwizards Guitar Toy Box.app/Contents/MacOS/Stumpwizards Guitar Toy Box"
             else
                 /bin/cp -a "$1" "$2"
             fi''',
@@ -78,7 +78,7 @@ def main():
         (dest/"previous").write_text("old")
         r=run(answer="INSTALL\n")
         assert r.returncode==0 and not (dest/"previous").exists(),(r.stdout,r.stderr)
-        assert list((home/"Applications").glob("Amp Rack Backup.*/"+APP+"/previous"))
+        assert list((home/"Applications").glob("Guitar Toy Box Backup.*/"+APP+"/previous"))
         assert prefs.read_text()=="preserve"
         digest.write_text("0"*64+"  Payload.zip\n")
         r=run("--verify-only")
