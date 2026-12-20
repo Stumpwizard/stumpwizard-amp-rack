@@ -2,17 +2,23 @@
 
 A standalone guitar amp simulator with 17 amps, matching cabinets, 18 effects, a movable patch bay and a silent chromatic tuner.
 
-## Current standalone downloads
+## Current downloads
 
-[Windows x64 v1.17.1](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17.1_Standalone_Windows_x64.zip) · [macOS 14+ universal preview](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17_Standalone_macOS_Universal.zip)
+| Use | Version | Download |
+| --- | --- | --- |
+| Windows 64-bit standalone, no DAW required | **1.17.1** (Windows audio/WASAPI) | [Windows standalone ZIP](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17.1_Standalone_Windows_x64.zip) |
+| Windows 64-bit plug-in for Sonar or another VST3 host | **1.5.0** (separate plug-in version) | [Windows VST3 ZIP](./downloads/Stumpwizard_Amp_Rack_v1.5_VST3_Windows_x64.zip) |
+| macOS 14+ standalone, Intel or Apple silicon | **1.17.0 preview** | [Mac Universal ZIP](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17_Standalone_macOS_Universal.zip) |
 
-Windows v1.17.1 fixes a startup crash (0xC000001D) caused by CPU instructions not supported on some x64 systems. It targets baseline x86-64 without AVX. The macOS preview remains v1.17 and the VST3 is unchanged. The Windows download is unsigned. Offline checks passed; native Windows launch and audio are not yet verified.
+The Windows standalone version is **1.17.1**, not 1.7. It fixes a startup crash (0xC000001D) with a baseline x86-64 build that does not require AVX. Windows launch was confirmed on the affected PC; live guitar audio was not verified. Extract the ZIP and open **Stumpwizards Guitar Toy Box.exe**. Windows downloads are unsigned; stop if Windows Security blocks them.
 
-On Windows, extract the ZIP and run **Stumpwizards Guitar Toy Box.exe**. On Mac, follow **Start-Here.txt** in the ZIP. The Mac preview is ad-hoc signed and has not been notarized or tested on macOS.
+For Sonar, extract the VST3 ZIP and copy the entire **Stumpwizard Amp Rack.vst3** bundle into `C:\Program Files\Common Files\VST3`. Scan in Sonar and add it to a guitar track’s **FX** rack. Before replacing an older build, back up the old plug-in outside scanned folders and save a separate copy of any project; a state saved by 1.5 cannot be loaded by earlier versions. Configure ASIO4ALL in the host, not in the plug-in. Cakewalk scanning, live guitar audio and its forwarding of the tuner meter have not been verified here.
 
-Start with low monitoring volume. Click **Start** and play one string at a time. The center dot turns green and the tuner displays **In tune** when the pitch settles. The tuner adds no sound to your output.
+For the Mac preview, follow **Start-Here.txt**. It is ad-hoc signed, not notarized, and that Universal build has not been run natively here.
 
-Choose an amp to load its matching cabinet. Use **Save** beside **Reset amp** to save one custom version per amp. The preset dropdown recalls factory and custom settings. Existing custom presets stay in their original folders and need no conversion.
+### Standalone ASIO preview: source only
+
+The optional [1.18.0 ASIO preview](./Source/ASIO-LOCAL-PREVIEW.md) adds an ASIO driver and channel selector, including an ASIO4ALL control panel button. It requires a separately supplied Steinberg ASIO SDK for local builds. No SDK, driver, or ASIO-enabled binary is included. The standard Windows standalone and VST3 downloads above do not require that SDK. Native ASIO4ALL testing and the applicable [SDK licensing choice](https://forums.steinberg.net/t/asio-sdk-proprietary-licensing-faq/1044024) are still pending for a public ASIO binary.
 
 ## Earlier releases
 

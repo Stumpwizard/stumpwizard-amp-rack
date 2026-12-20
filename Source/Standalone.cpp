@@ -5,6 +5,9 @@
 #include <windows.h>
 #include "Resources.h"
 #include "Wasapi.h"
+#ifdef STUMPWIZARD_ASIO
+#include "AsioHost.h"
+#endif
 #include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -15,7 +18,12 @@ IEditController* createStandaloneRackController();
 
 namespace {
 constexpr int contentWidth = 708;
-constexpr int contentHeight = 615;
+#ifdef STUMPWIZARD_ASIO
+constexpr int contentHeight = 660, audioBarShift=45;
+constexpr int backendId=206, driverId=207, panelId=208;
+#else
+constexpr int contentHeight = 615, audioBarShift=0;
+#endif
 constexpr int inputId = 201, outputId = 202, channelId = 203, startId = 204, refreshId = 205;
 constexpr COLORREF background = RGB(22, 23, 24);
 constexpr COLORREF foreground = RGB(240, 232, 213);
@@ -41,8 +49,14 @@ public:
     tresult PLUGIN_API restartComponent(int32) override { return kResultOk; }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         audio.parameter(id, value);
+#ifdef STUMPWIZARD_ASIO
+        if (asio) asio->parameter(id,value);
+#endif
         return kResultOk;
     }
+#ifdef STUMPWIZARD_ASIO
+    live::AsioHost* asio{};
+#endif
 private:
     uint32 refs{1};
     live::Audio& audio;
@@ -56,7 +70,10 @@ public:
         if (!controller) return false;
         controller->initialize(nullptr);
         controller->setComponentHandler(&handler);
-        for (unsigned i = 0; i < rack::Count; ++i) audio.parameter(i, controller->getParamNormalized(i));
+#ifdef STUMPWIZARD_ASIO
+        handler.asio=&asio;
+#endif
+        for (unsigned i = 0; i < rack::Count; ++i) handler.performEdit(i,controller->getParamNormalized(i));
         view = controller->createView(ViewType::kEditor);
         if (!view) return false;
 
@@ -97,6 +114,9 @@ public:
         return true;
     }
     ~Application() {
+#ifdef STUMPWIZARD_ASIO
+        asio.close();
+#endif
         audio.stop();
         if (window) DestroyWindow(window);
         if (view) view->release();
@@ -151,7 +171,7 @@ private:
                     RECT separator{px(28), px(490), px(680), px(491)};
                     FillRect(dc, &separator, line);
                     DeleteObject(line);
-                    RECT meter{px(576), px(586), px(680), px(592)};
+                    RECT meter{px(576), px(586+audioBarShift), px(680), px(592+audioBarShift)};
                     line = CreateSolidBrush(RGB(68, 66, 61));
                     FillRect(dc, &meter, line);
                     DeleteObject(line);
@@ -172,6 +192,18 @@ private:
                 return reinterpret_cast<LRESULT>(brush);
             }
             case WM_COMMAND:
+#ifdef STUMPWIZARD_ASIO
+                if (HIWORD(w)==CBN_SELCHANGE && LOWORD(w)==backendId) { refresh(); return 0; }
+                if (HIWORD(w)==CBN_SELCHANGE && LOWORD(w)==driverId) { selectDriver(); return 0; }
+                if (HIWORD(w)==CBN_SELCHANGE && usingAsio() && (LOWORD(w)==inputId || LOWORD(w)==outputId)) {
+                    asioReady(); return 0;
+                }
+                if (LOWORD(w)==panelId) {
+                    if (asio.panel()) setStatus(L"After changing device settings, close the ASIO panel and click Refresh.");
+                    else setStatus(asio.problem);
+                    return 0;
+                }
+#endif
                 if (LOWORD(w) == inputId && HIWORD(w) == CBN_SELCHANGE) selectInput();
                 if (LOWORD(w) == refreshId && HIWORD(w) == BN_CLICKED) refresh();
                 if (LOWORD(w) == startId && HIWORD(w) == BN_CLICKED) toggle();
@@ -185,10 +217,22 @@ private:
                     setStatus(L"Live  /  " + std::to_wstring(static_cast<unsigned>(w)) + L" Hz");
                 }
                 return 0;
+#ifdef STUMPWIZARD_ASIO
+            case live::AsioHost::changedMessage:
+                if (usingAsio() && running) {
+                    stop();
+                    selectDriver();
+                    setStatus(L"ASIO device changed. Confirm the channels and click Start.");
+                }
+                return 0;
+#endif
             case WM_TIMER:
                 updateMeter();
                 return 0;
             case WM_DESTROY:
+#ifdef STUMPWIZARD_ASIO
+                asio.close();
+#endif
                 audio.stop();
                 if (view) view->removed();
                 PostQuitMessage(0);
@@ -233,16 +277,25 @@ private:
         font=makeFont();
         brush = CreateSolidBrush(background);
         if (!font || !brush || view->attached(window, kPlatformTypeHWND) != kResultOk) return false;
-        label(L"INPUT DEVICE", 28, 502, 215);
-        label(L"CH.", 250, 502, 51);
-        label(L"OUTPUT DEVICE", 307, 502, 210);
-        input = combo(inputId, 28, 525, 215);
-        channel = combo(channelId, 250, 525, 50);
-        output = combo(outputId, 307, 525, 211);
-        start = child(L"BUTTON", L"Start", WS_TABSTOP | BS_PUSHBUTTON, startId, 528, 524, 70, 25);
-        refreshButton = child(L"BUTTON", L"Refresh", WS_TABSTOP | BS_PUSHBUTTON, refreshId, 606, 524, 74, 25);
-        status = label(L"", 28, 576, 435);
-        label(L"INPUT SIGNAL", 483, 576, 92);
+#ifdef STUMPWIZARD_ASIO
+        backend=combo(backendId,28,508,160);
+        driver=combo(driverId,195,508,323);
+        panel=child(L"BUTTON",L"ASIO Control Panel",WS_TABSTOP | BS_PUSHBUTTON,panelId,528,507,152,25);
+        if (!backend || !driver || !panel) return false;
+        append(backend,L"Windows audio (WASAPI)");
+        append(backend,L"ASIO");
+        SendMessageW(backend,CB_SETCURSEL,0,0);
+#endif
+        inputLabel=label(L"INPUT DEVICE", 28, 502+audioBarShift, 215);
+        channelLabel=label(L"CH.", 250, 502+audioBarShift, 51);
+        outputLabel=label(L"OUTPUT DEVICE", 307, 502+audioBarShift, 210);
+        input = combo(inputId, 28, 525+audioBarShift, 215);
+        channel = combo(channelId, 250, 525+audioBarShift, 50);
+        output = combo(outputId, 307, 525+audioBarShift, 211);
+        start = child(L"BUTTON", L"Start", WS_TABSTOP | BS_PUSHBUTTON, startId, 528, 524+audioBarShift, 70, 25);
+        refreshButton = child(L"BUTTON", L"Refresh", WS_TABSTOP | BS_PUSHBUTTON, refreshId, 606, 524+audioBarShift, 74, 25);
+        status = label(L"", 28, 576+audioBarShift, 435);
+        label(L"INPUT SIGNAL", 483, 576+audioBarShift, 92);
         if (!input || !output || !channel || !start || !refreshButton || !status) return false;
         refresh();
         SetTimer(window, 1, 60, nullptr);
@@ -281,7 +334,76 @@ private:
         }
         if (!choices.empty()) SendMessageW(box, CB_SETCURSEL, index, 0);
     }
+#ifdef STUMPWIZARD_ASIO
+    bool usingAsio() const { return selection(backend)==1; }
+    static void append(HWND combo,const std::wstring& value) {
+        SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(value.c_str()));
+    }
+    void selectDriver() {
+        asio.close();
+        outputRoutes.clear();
+        SendMessageW(input,CB_RESETCONTENT,0,0);
+        SendMessageW(output,CB_RESETCONTENT,0,0);
+        EnableWindow(start,FALSE); EnableWindow(panel,FALSE);
+        const auto i=selection(driver);
+        if (i<0 || size_t(i)>=drivers.size()) {
+            setStatus(L"No 64-bit ASIO driver found. Install a driver and click Refresh.");
+            return;
+        }
+        if (!asio.open(window,drivers[i])) {setStatus(asio.problem); return;}
+        EnableWindow(panel,TRUE);
+        for (const auto& ch:asio.inputs) append(input,ch.name);
+        for (unsigned c=0;c+1<asio.outputs.size();++c) {
+            append(output,L"Stereo: "+asio.outputs[c].name+L" / "+asio.outputs[c+1].name);
+            outputRoutes.push_back({int(c),int(c+1)});
+        }
+        for (unsigned c=0;c<asio.outputs.size();++c) {
+            append(output,L"Mono: "+asio.outputs[c].name);
+            outputRoutes.push_back({int(c),-1});
+        }
+        SendMessageW(input,CB_SETCURSEL,asio.inputs.empty()?-1:0,0);
+        SendMessageW(output,CB_SETCURSEL,outputRoutes.empty()?-1:0,0);
+        asioReady();
+    }
+    void asioReady() {
+        const int in=selection(input), out=selection(output);
+        bool ready=in>=0 && size_t(in)<asio.inputs.size() && out>=0 && size_t(out)<outputRoutes.size();
+        if (ready) {
+            const auto route=outputRoutes[out];
+            ready=asio.inputs[in].format.bytes && asio.outputs[route.first].format.bytes &&
+                  (route.second<0 || asio.outputs[route.second].format.bytes);
+        }
+        EnableWindow(start,ready);
+        setStatus(ready?L"Ready. Choose your ASIO channels and click Start.":
+            L"Choose supported input and output channels. Check the ASIO panel.");
+    }
+#endif
     void refresh() {
+#ifdef STUMPWIZARD_ASIO
+        const bool useAsio=usingAsio();
+        EnableWindow(driver,useAsio);
+        EnableWindow(panel,FALSE);
+        ShowWindow(channel,useAsio?SW_HIDE:SW_SHOW);
+        ShowWindow(channelLabel,useAsio?SW_HIDE:SW_SHOW);
+        SetWindowTextW(inputLabel,useAsio?L"INPUT CHANNEL":L"INPUT DEVICE");
+        SetWindowTextW(outputLabel,useAsio?L"OUTPUT CHANNEL(S)":L"OUTPUT DEVICE");
+        if (useAsio) {
+            const int previous=selection(driver);
+            const bool had=previous>=0 && size_t(previous)<drivers.size();
+            CLSID old=had?drivers[previous].id:CLSID{};
+            SendMessageW(driver,CB_RESETCONTENT,0,0);
+            drivers=live::asioDrivers();
+            int index=drivers.empty()?-1:0;
+            for (unsigned i=0;i<drivers.size();++i) {
+                append(driver,drivers[i].name);
+                if (had && IsEqualGUID(drivers[i].id,old)) index=int(i);
+            }
+            SendMessageW(driver,CB_SETCURSEL,index,0);
+            selectDriver();
+            return;
+        }
+        asio.close();
+#endif
         const auto in = selectedId(input, inputs), out = selectedId(output, outputs);
         inputs = live::endpoints(eCapture);
         outputs = live::endpoints(eRender);
@@ -310,6 +432,22 @@ private:
             setStatus(L"Stopped.");
             return;
         }
+#ifdef STUMPWIZARD_ASIO
+        if (usingAsio()) {
+            const int in=selection(input), out=selection(output);
+            if (in<0 || out<0 || size_t(out)>=outputRoutes.size()) return;
+            const auto route=outputRoutes[out];
+            MSG stale{};
+            while (PeekMessageW(&stale,window,live::AsioHost::changedMessage,live::AsioHost::changedMessage,PM_REMOVE)) {}
+            const auto hz=asio.start(in,route.first,route.second);
+            if (!hz) {setStatus(asio.problem);return;}
+            running=true;
+            enableDeviceControls(false);
+            SetWindowTextW(start,L"Stop");
+            setStatus(L"ASIO live / "+std::to_wstring(hz)+L" Hz");
+            return;
+        }
+#endif
         const auto in = selectedId(input, inputs), out = selectedId(output, outputs);
         const auto source = selection(channel);
         if (in.empty() || out.empty() || source < 0) return;
@@ -327,6 +465,10 @@ private:
     }
     void stop() {
         running = false;
+#ifdef STUMPWIZARD_ASIO
+        if (usingAsio()) asio.stop();
+        else
+#endif
         audio.stop();
         enableDeviceControls(true);
         SetWindowTextW(start, L"Start");
@@ -335,13 +477,23 @@ private:
     void enableDeviceControls(bool enabled) const {
         const HWND handles[] = {input, output, channel, refreshButton};
         for (HWND handle : handles) EnableWindow(handle, enabled);
+#ifdef STUMPWIZARD_ASIO
+        EnableWindow(backend,enabled);
+        EnableWindow(driver,enabled && usingAsio());
+        EnableWindow(panel,enabled && usingAsio() && asio.ready());
+#endif
     }
     void updateMeter() {
-        const auto sample = audio.peak.load(std::memory_order_relaxed);
+        const auto sample =
+#ifdef STUMPWIZARD_ASIO
+            (usingAsio()?asio.peak:audio.peak).load(std::memory_order_relaxed);
+#else
+            audio.peak.load(std::memory_order_relaxed);
+#endif
         const auto display = sample > .001f ? std::clamp((20.f * std::log10(sample) + 55.f) / 55.f, 0.f, 1.f) : 0.f;
         if (display == meterValue) return;
         meterValue = display;
-        RECT meter{px(576), px(586), px(680), px(592)};
+        RECT meter{px(576), px(586+audioBarShift), px(680), px(592+audioBarShift)};
         OffsetRect(&meter,left,top);
         InvalidateRect(window, &meter, FALSE);
     }
@@ -359,6 +511,13 @@ private:
 
     HINSTANCE instance{};
     HWND window{}, input{}, channel{}, output{}, start{}, refreshButton{}, status{};
+    HWND inputLabel{},channelLabel{},outputLabel{};
+#ifdef STUMPWIZARD_ASIO
+    HWND backend{},driver{},panel{};
+    live::AsioHost asio;
+    std::vector<live::AsioDriver> drivers;
+    std::vector<std::pair<int,int>> outputRoutes;
+#endif
     HICON bigIcon{}, smallIcon{};
     HFONT font{};
     HBRUSH brush{};

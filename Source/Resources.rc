@@ -4,8 +4,13 @@
 IDI_STUMPWIZARD ICON "Stumpwizard.ico"
 
 #ifdef STUMPWIZARD_STANDALONE
+#ifdef STUMPWIZARD_ASIO
+#define RACK_VERSION 1,18,0,0
+#define RACK_TEXT "1.18.0 ASIO Preview\0"
+#else
 #define RACK_VERSION 1,17,1,0
 #define RACK_TEXT "1.17.1\0"
+#endif
 #else
 #define RACK_VERSION 1,4,0,0
 #define RACK_TEXT "1.4.0\0"
