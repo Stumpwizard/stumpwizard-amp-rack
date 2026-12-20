@@ -2,9 +2,11 @@
 
 A standalone guitar amp simulator with 17 amps, matching cabinets, 18 effects, a movable patch bay and a silent chromatic tuner.
 
-## Version 1.17
+## Current standalone downloads
 
-[Windows x64](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17_Standalone_Windows_x64.zip) · [macOS 14+ universal preview](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17_Standalone_macOS_Universal.zip)
+[Windows x64 v1.17.1](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17.1_Standalone_Windows_x64.zip) · [macOS 14+ universal preview](./downloads/Stumpwizards_Guitar_Toy_Box_v1.17_Standalone_macOS_Universal.zip)
+
+Windows v1.17.1 fixes a startup crash (0xC000001D) caused by CPU instructions not supported on some x64 systems. It targets baseline x86-64 without AVX. The macOS preview remains v1.17 and the VST3 is unchanged. The Windows download is unsigned. Offline checks passed; native Windows launch and audio are not yet verified.
 
 On Windows, extract the ZIP and run **Stumpwizards Guitar Toy Box.exe**. On Mac, follow **Start-Here.txt** in the ZIP. The Mac preview is ad-hoc signed and has not been notarized or tested on macOS.
 

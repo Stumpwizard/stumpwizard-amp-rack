@@ -7,7 +7,7 @@ $expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256.txt') -Fi
 if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $source).Hash -ne $expected) {
     throw 'Incorrect EXE checksum. Extract the original ZIP again.'
 }
-Write-Output 'Verified Stumpwizards Guitar Toy Box 1.17 executable.'
+Write-Output 'Verified Stumpwizards Guitar Toy Box executable.'
 if ($VerifyOnly) {return}
 $folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Stumpwizards Guitar Toy Box'
 $target = Join-Path $folder $name

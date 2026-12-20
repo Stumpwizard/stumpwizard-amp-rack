@@ -1,4 +1,4 @@
-Stumpwizards Guitar Toy Box 1.17 Windows standalone / 1.4 VST3
+Stumpwizards Guitar Toy Box 1.17.1 Windows standalone / 1.4 VST3
 Build on x64 Windows with CMake 3.20+ and Visual Studio 2022 with C++ desktop tools.
 
     cmake -S . -B out -G "Visual Studio 17 2022" -A x64
@@ -8,7 +8,9 @@ Build on x64 Windows with CMake 3.20+ and Visual Studio 2022 with C++ desktop to
 
 The plug-in bundle is out/Stumpwizards Guitar Toy Box.vst3.
 The standalone app is out/Stumpwizards Guitar Toy Box.exe.
-The packaged Windows builds use Zig 0.13.0 in C++17 mode.
+For the portable Windows standalone, use build-windows-standalone.sh
+with Zig 0.13.0 and GNU objdump. This recipe targets baseline x86-64,
+including linked runtime code. Do not substitute a native CPU target.
 The bundled Steinberg VST 3 interface headers are pinned to commit
 4f547e8e102b47de4a8b8aaf343c73b700786372 and licensed under MIT.
 The license is under third_party/pluginterfaces/LICENSE.txt.
